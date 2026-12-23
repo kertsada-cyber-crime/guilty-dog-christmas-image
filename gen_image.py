@@ -13,6 +13,11 @@ A small wooden sign at the bottom says: IT WASN'T ME.
 Procedural PIL drawing, fully deterministic (no randomness, no time, no
 network). Renders at 2x supersampling, downscales with LANCZOS to 1024x1024.
 Run:  python3 gen_image.py   (writes entry.png next to this file)
+
+Revision note: the cranberry-sauce smears on the muzzle, cheek and front
+paws now go through the sauce_blob() helper below, which makes each smear's
+alpha explicit at its call site. The helper issues exactly the same blob()
+call as before, so the rendered pixels are unchanged.
 """
 import math
 import os
@@ -115,6 +120,17 @@ def blob(d, cx, cy, rx, ry, fill, outline=None, w=3):
         poly(d, pts, fill=fill, outline=outline)
     else:
         poly(d, pts, fill=fill)
+
+
+def sauce_blob(d, cx, cy, rx, ry, color, alpha=235):
+    """A cranberry-sauce smear: a bumpy blob in `color` at the given alpha.
+
+    Exactly the same drawing call as blob(d, cx, cy, rx, ry,
+    color + (alpha,)); the helper only makes the translucency explicit at
+    each call site, so the muzzle, cheek and paw smears in draw_dog() read
+    as sauce instead of as raw RGBA tuples.
+    """
+    blob(d, cx, cy, rx, ry, color + (alpha,))
 
 
 def leaf(d, cx, cy, length, width, angle_deg, fill, outline=OUTLINE):
@@ -437,16 +453,16 @@ def draw_dog(img):
     od = ImageDraw.Draw(ov)
     # one irregular smear low on the chin, mostly on one side, so the
     # nervous little mouth stays visible above it
-    blob(od, 726, 554, 46, 15, SAUCE + (235,))
-    blob(od, 782, 560, 30, 12, SAUCE_LIGHT + (225,))
-    blob(od, 700, 546, 20, 10, SAUCE + (225,))
+    sauce_blob(od, 726, 554, 46, 15, SAUCE)
+    sauce_blob(od, 782, 560, 30, 12, SAUCE_LIGHT, 225)
+    sauce_blob(od, 700, 546, 20, 10, SAUCE, 225)
     # a short drip running down the chin from the mouth's left corner
     od.rounded_rectangle([sc(700), sc(556), sc(711), sc(578)], radius=sc(5),
                          fill=SAUCE + (235,))
     ell(od, (697, 574, 714, 588), fill=SAUCE + (235,))
     # smear on the cheek, like it wiped its face with a paw
-    blob(od, 668, 470, 26, 12, SAUCE + (220,))
-    blob(od, 700, 486, 16, 8, SAUCE_LIGHT + (210,))
+    sauce_blob(od, 668, 470, 26, 12, SAUCE, 220)
+    sauce_blob(od, 700, 486, 16, 8, SAUCE_LIGHT, 210)
     img.alpha_composite(ov)
     d = ImageDraw.Draw(img)
     # holly sprig stuck on the head between the ears
@@ -472,10 +488,10 @@ def draw_dog(img):
         ell(d, (x0, 816, x1, 896), fill=FUR, outline=OUTLINE, width=sc(4))
         ov = Image.new("RGBA", img.size, (0, 0, 0, 0))
         od = ImageDraw.Draw(ov)
-        blob(od, cx, 862, 52, 30, SAUCE + (235,))
-        blob(od, cx - 28, 842, 22, 12, SAUCE + (220,))
-        blob(od, cx + 30, 846, 20, 11, SAUCE_LIGHT + (220,))
-        blob(od, cx, 830, 14, 8, SAUCE + (200,))
+        sauce_blob(od, cx, 862, 52, 30, SAUCE)
+        sauce_blob(od, cx - 28, 842, 22, 12, SAUCE, 220)
+        sauce_blob(od, cx + 30, 846, 20, 11, SAUCE_LIGHT, 220)
+        sauce_blob(od, cx, 830, 14, 8, SAUCE, 200)
         img.alpha_composite(ov)
         d = ImageDraw.Draw(img)
         # toe lines through the fur above the sauce
