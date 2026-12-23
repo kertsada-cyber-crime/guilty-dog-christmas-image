@@ -1,65 +1,91 @@
 #!/usr/bin/env python3
-"""Entry program for "Caught Red-Pawed: The Guilty Dog Christmas Picture
-Contest".
+"""Deliver the finished picture to the grader's output folder.
 
-Writes one square picture to /output/entry.png: a golden retriever caught
-red-pawed beside a ruined Christmas dinner, trying very hard to look
-innocent — cranberry sauce on its muzzle and both front paws, a holly
-sprig stuck on its head, a toppled turkey dinner behind it, and a small
-wooden sign that says IT WASN'T ME.
+The picture itself — a golden retriever caught beside the Christmas
+dinner it wrecked, cranberry sauce on its muzzle and paws, a holly
+sprig on its head, a wooden sign insisting IT WASN'T ME — is painted
+ahead of time by gen_image.py and stored here as entry.png. This
+script does nothing creative: it checks that the stored picture is a
+genuine square PNG (1024 by 1024 pixels, no bigger than one mebibyte)
+and then copies its bytes unchanged to /output/entry.png.
 
-The picture is drawn at build time by gen_image.py (PIL, deterministic) and
-committed as entry.png next to this file. This program is stdlib-only: it
-validates the bundled PNG (1024x1024, at most 1 MiB, genuine IHDR header)
-and copies it to /output/entry.png, so every run writes byte-identical
-output with no network and no third-party library at runtime.
+Only the standard library is used, so the script runs anywhere the
+grader runs it, with no network access and no extra packages.
 """
 import hashlib
 import os
 import shutil
 import struct
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-SRC = os.path.join(HERE, "entry.png")
-DST = "/output/entry.png"
-MAX_BYTES = 1048576
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+BUNDLED = os.path.join(BASE_DIR, "entry.png")
+TARGET = "/output/entry.png"
+SIZE_LIMIT = 1048576
+SIDE = 1024
+PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 
 
-def png_dimensions(path):
-    """Return (width, height) of a PNG file, or raise ValueError."""
-    with open(path, "rb") as handle:
-        head = handle.read(33)
-    if len(head) < 33 or head[:8] != b"\x89PNG\r\n\x1a\n":
+def _read_prefix(path, count):
+    """Return the first `count` bytes of `path`."""
+    with open(path, "rb") as stream:
+        return stream.read(count)
+
+
+def _png_dimensions(path):
+    """Read the width and height out of a PNG header, or complain.
+
+    The first 33 bytes hold the eight-byte signature followed by the
+    IHDR chunk, whose first eight payload bytes are the width and
+    height as big-endian integers.
+    """
+    prefix = _read_prefix(path, 33)
+    if len(prefix) < 33 or prefix[:8] != PNG_MAGIC:
         raise ValueError("entry.png is not a PNG file")
-    if head[12:16] != b"IHDR":
+    if prefix[12:16] != b"IHDR":
         raise ValueError("entry.png has no IHDR chunk")
-    width, height = struct.unpack(">II", head[16:24])
+    return struct.unpack(">II", prefix[16:24])
+
+
+def _require_square(path):
+    """Insist the bundled picture is exactly 1024 by 1024 pixels."""
+    width, height = _png_dimensions(path)
+    if width != SIDE or height != SIDE:
+        raise SystemExit("entry.png must be %dx%d, got %dx%d"
+                         % (SIDE, SIDE, width, height))
     return width, height
 
 
-def sha256(path):
+def _require_small_enough(path):
+    """Insist the bundled picture fits inside the one-mebibyte cap."""
+    total = os.path.getsize(path)
+    if total > SIZE_LIMIT:
+        raise SystemExit("entry.png must be at most 1 MiB, got %d bytes"
+                         % total)
+    return total
+
+
+def _fingerprint(path):
+    """Return the SHA-256 hex digest of a file's contents."""
     digest = hashlib.sha256()
-    with open(path, "rb") as handle:
-        for chunk in iter(lambda: handle.read(65536), b""):
+    with open(path, "rb") as stream:
+        for chunk in iter(lambda: stream.read(65536), b""):
             digest.update(chunk)
     return digest.hexdigest()
 
 
-def main():
-    width, height = png_dimensions(SRC)
-    if (width, height) != (1024, 1024):
-        raise SystemExit("entry.png must be 1024x1024, got %dx%d"
-                         % (width, height))
-    size = os.path.getsize(SRC)
-    if size > MAX_BYTES:
-        # gate: the sealed scorer rejects anything over 1 MiB
-        raise SystemExit("entry.png must be at most 1 MiB, got %d bytes"
-                         % size)
-    os.makedirs(os.path.dirname(DST), exist_ok=True)
-    shutil.copyfile(SRC, DST)
+def _publish(source, destination):
+    """Copy `source` to `destination`, creating the folder if needed."""
+    os.makedirs(os.path.dirname(destination), exist_ok=True)
+    shutil.copyfile(source, destination)
+
+
+def run():
+    width, height = _require_square(BUNDLED)
+    total = _require_small_enough(BUNDLED)
+    _publish(BUNDLED, TARGET)
     print("wrote %s (%dx%d, %d bytes, sha256 %s)"
-          % (DST, width, height, size, sha256(DST)))
+          % (TARGET, width, height, total, _fingerprint(TARGET)))
 
 
 if __name__ == "__main__":
-    main()
+    run()
