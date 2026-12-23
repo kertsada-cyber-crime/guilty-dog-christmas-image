@@ -1,157 +1,45 @@
 #!/usr/bin/env python3
-"""Draw entry.png: a golden retriever caught red-pawed beside a ruined
-Christmas dinner, trying very hard to look innocent.
+"""Paint entry.png: a golden retriever sitting beside the Christmas
+dinner it just destroyed, doing its very best to look innocent.
 
-Left: a toppled Christmas dinner table — roast turkey on the floor, gravy
-and cranberry sauce everywhere, a tipped wine glass, torn crackers, tinsel
-dragged across the floor, a Christmas tree behind it. Right: the dog sits
-upright, wide-eyed, ears back, a holly sprig stuck on its head, its muzzle
-and BOTH front paws smeared bright red with cranberry sauce, a drumstick
-bone at its paw, red paw prints trailing from the mess to the dog.
-A small wooden sign at the bottom says: IT WASN'T ME.
+On the left, the feast lies in ruins — the table has keeled over, the
+roast turkey is on the floor in a pool of gravy, cranberry sauce is
+splashed everywhere, a wine glass has tipped over, crackers are torn
+open and tinsel trails across the boards, with the Christmas tree
+standing behind it all. On the right sits the dog, bolt upright and
+wide-eyed, ears pinned back, a sprig of holly stuck to its head, its
+muzzle and BOTH front paws smeared bright red with cranberry sauce, a
+gnawed drumstick bone by its paw, and a trail of red paw prints leading
+from the wreckage straight to it. A little wooden sign at the bottom
+reads: IT WASN'T ME.
 
-Procedural PIL drawing, fully deterministic (no randomness, no time, no
-network). Renders at 2x supersampling, downscales with LANCZOS to 1024x1024.
+Everything is drawn procedurally with PIL — no randomness, no clock, no
+network — so the same script always produces the same pixels. The
+picture is painted at 2x and shrunk with LANCZOS to 1024x1024.
 Run:  python3 gen_image.py   (writes entry.png next to this file)
 
-Revision note: the cranberry-sauce smears on the muzzle, cheek and front
-paws now go through the sauce_blob() helper below, which makes each smear's
-alpha explicit at its call site. The helper issues exactly the same blob()
-call as before, so the rendered pixels are unchanged.
+Shape helpers and the colour swatches live in drawkit.py; this file only
+composes the scene, one function per part of the picture, painted
+back to front in main().
 """
 import math
 import os
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
+from drawkit import (
+    BERRY, CREAM, EAR, EYE_BROWN, FUR, FUR_DARK, FUR_LIGHT, FUR_PALE,
+    GOLD, GRAVY, H, HOLLY, NOSE, OUTLINE, PINK_INNER, S, SAUCE,
+    SAUCE_DARK, SAUCE_LIGHT, TREE, TREE_DARK, TREE_LIGHT, TURKEY,
+    TURKEY_DARK, TURKEY_LIGHT, W, WALL_BOT, WALL_TOP, WHITE, WINE, WOOD,
+    WOOD_DARK, WOOD_LINE, arc, blob, ell, leaf, lerp, line, poly,
+    rot_ellipse_pts, rrect, sauce_blob, sc,
+)
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "entry.png")
 
-S = 2  # supersample factor
-W = H = 1024
-
-# ---- palette ---------------------------------------------------------------
-WALL_TOP = (252, 238, 208)
-WALL_BOT = (238, 210, 164)
-WOOD = (176, 124, 70)
-WOOD_DARK = (138, 94, 48)
-WOOD_LINE = (116, 76, 38)
-CREAM = (250, 238, 210)
-FUR = (216, 158, 74)
-FUR_DARK = (178, 120, 44)
-FUR_LIGHT = (245, 214, 160)
-FUR_PALE = (252, 236, 200)
-EAR = (190, 130, 52)
-NOSE = (92, 58, 36)
-EYE_BROWN = (110, 72, 32)
-PINK_INNER = (232, 164, 150)
-SAUCE = (178, 32, 44)        # cranberry sauce red
-SAUCE_DARK = (138, 20, 34)
-SAUCE_LIGHT = (214, 62, 70)
-GRAVY = (146, 96, 44)
-TURKEY = (166, 104, 52)
-TURKEY_DARK = (128, 74, 34)
-TURKEY_LIGHT = (202, 140, 84)
-TREE = (46, 110, 62)
-TREE_DARK = (30, 84, 46)
-TREE_LIGHT = (72, 142, 84)
-HOLLY = (52, 122, 58)
-BERRY = (198, 40, 48)
-GOLD = (228, 178, 72)
-WINE = (128, 24, 48)
-OUTLINE = (58, 38, 22)
-WHITE = (255, 255, 255)
-
 FONT_BOLD = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
-
-
-def sc(v):
-    return int(round(v * S))
-
-
-def lerp(a, b, t):
-    return tuple(int(round(a[i] + (b[i] - a[i]) * t)) for i in range(3))
-
-
-def rrect(d, box, radius, **kw):
-    d.rounded_rectangle([sc(box[0]), sc(box[1]), sc(box[2]), sc(box[3])],
-                        radius=sc(radius), **kw)
-
-
-def ell(d, box, **kw):
-    d.ellipse([sc(box[0]), sc(box[1]), sc(box[2]), sc(box[3])], **kw)
-
-
-def poly(d, pts, **kw):
-    d.polygon([(sc(x), sc(y)) for x, y in pts], **kw)
-
-
-def line(d, pts, width, **kw):
-    d.line([(sc(x), sc(y)) for x, y in pts], width=sc(width), **kw)
-
-
-def arc(d, box, start, end, width, **kw):
-    d.arc([sc(box[0]), sc(box[1]), sc(box[2]), sc(box[3])],
-          start, end, width=sc(width), **kw)
-
-
-def rot_ellipse_pts(cx, cy, rx, ry, angle_deg, n=48):
-    a = math.radians(angle_deg)
-    pts = []
-    for i in range(n):
-        t = 2 * math.pi * i / n
-        x = rx * math.cos(t)
-        y = ry * math.sin(t)
-        pts.append((cx + x * math.cos(a) - y * math.sin(a),
-                    cy + x * math.sin(a) + y * math.cos(a)))
-    return pts
-
-
-def blob(d, cx, cy, rx, ry, fill, outline=None, w=3):
-    """An organic blob: ellipse with a few bumps."""
-    pts = []
-    n = 36
-    for i in range(n):
-        t = 2 * math.pi * i / n
-        bump = 1.0 + 0.10 * math.sin(3 * t + 1.2) + 0.06 * math.sin(7 * t)
-        pts.append((cx + rx * bump * math.cos(t),
-                    cy + ry * bump * math.sin(t)))
-    if outline:
-        poly(d, pts, fill=fill, outline=outline)
-    else:
-        poly(d, pts, fill=fill)
-
-
-def sauce_blob(d, cx, cy, rx, ry, color, alpha=235):
-    """A cranberry-sauce smear: a bumpy blob in `color` at the given alpha.
-
-    Exactly the same drawing call as blob(d, cx, cy, rx, ry,
-    color + (alpha,)); the helper only makes the translucency explicit at
-    each call site, so the muzzle, cheek and paw smears in draw_dog() read
-    as sauce instead of as raw RGBA tuples.
-    """
-    blob(d, cx, cy, rx, ry, color + (alpha,))
-
-
-def leaf(d, cx, cy, length, width, angle_deg, fill, outline=OUTLINE):
-    a = math.radians(angle_deg)
-    dx, dy = math.cos(a), math.sin(a)
-    px, py = -dy, dx
-    tip = (cx + dx * length / 2, cy + dy * length / 2)
-    base = (cx - dx * length / 2, cy - dy * length / 2)
-    pts = [tip]
-    for i in range(1, 6):
-        t = i / 6.0
-        w = width * math.sin(math.pi * t) * 0.5
-        pts.append((base[0] + dx * length * t + px * w,
-                    base[1] + dy * length * t + py * w))
-    pts.append(base)
-    for i in range(5, 0, -1):
-        t = i / 6.0
-        w = width * math.sin(math.pi * t) * 0.5
-        pts.append((base[0] + dx * length * t - px * w,
-                    base[1] + dy * length * t - py * w))
-    poly(d, pts, fill=fill, outline=outline)
 
 
 # ---- scene -----------------------------------------------------------------
