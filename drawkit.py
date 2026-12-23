@@ -1,110 +1,115 @@
 #!/usr/bin/env python3
-"""drawkit — shared drawing toolkit for the Guilty Dog Christmas picture.
+"""drawkit — the low-level painting helpers behind the Guilty Dog
+Christmas picture.
 
-This module holds the small building blocks the scene is painted with:
-the colour swatches, the supersampling scale, and the thin wrappers around
-Pillow's ImageDraw that let the rest of the code work in plain 1024-unit
-coordinates while the canvas itself is rendered at twice that size.
+Nothing in this file knows about the scene itself: no dog, no tree,
+no wrecked dinner lives here. What lives here is the shared vocabulary
+the painters in gen_image.py and scenekit.py speak — the palette, the
+supersampling factor, and a set of slim wrappers over Pillow's
+ImageDraw that accept plain 1024-unit scene coordinates and translate
+them onto a canvas rendered at double size.
 
-Nothing in here knows about the dog, the tree, or the ruined dinner. It
-only knows how to scale numbers, blend two colours, and stamp simple
-shapes (rounded boxes, ellipses, polygons, lines, arcs, wobbly blobs and
-leaves) onto a drawing surface. The scene functions in gen_image.py do
-all the composition; they call into this kit for every primitive.
+Paint at 2x, shrink at the end: that is the whole trick for smooth
+edges, and every helper below performs the same coordinate conversion
+before it touches Pillow.
 """
 
 import math
 
-# The canvas is painted at twice the final resolution and shrunk at the
-# end, which smooths the edges. Every helper below multiplies its
-# coordinates by this factor before handing them to Pillow.
-S = 2
-W = H = 1024
+# The finished picture measures 1024 units on a side, but it is painted
+# on a canvas twice as large and downscaled when done, which softens
+# every edge. Each helper below multiplies scene coordinates by this
+# factor before handing them to Pillow.
+SCALE = 2
+WIDTH = HEIGHT = 1024
 
-# ---- colour swatches -------------------------------------------------------
-# Wall and floor
-WALL_TOP = (252, 238, 208)
-WALL_BOT = (238, 210, 164)
-WOOD = (176, 124, 70)
-WOOD_DARK = (138, 94, 48)
-WOOD_LINE = (116, 76, 38)
-CREAM = (250, 238, 210)
-# The dog's coat, from deep shadow to pale muzzle
-FUR = (216, 158, 74)
-FUR_DARK = (178, 120, 44)
-FUR_LIGHT = (245, 214, 160)
-FUR_PALE = (252, 236, 200)
-EAR = (190, 130, 52)
-NOSE = (92, 58, 36)
-EYE_BROWN = (110, 72, 32)
-PINK_INNER = (232, 164, 150)
-# Cranberry sauce, the star evidence of the crime
-SAUCE = (178, 32, 44)
-SAUCE_DARK = (138, 20, 34)
-SAUCE_LIGHT = (214, 62, 70)
-# Dinner leftovers
-GRAVY = (146, 96, 44)
-TURKEY = (166, 104, 52)
-TURKEY_DARK = (128, 74, 34)
-TURKEY_LIGHT = (202, 140, 84)
-# Christmas greenery and decorations
-TREE = (46, 110, 62)
-TREE_DARK = (30, 84, 46)
-TREE_LIGHT = (72, 142, 84)
-HOLLY = (52, 122, 58)
-BERRY = (198, 40, 48)
-GOLD = (228, 178, 72)
-WINE = (128, 24, 48)
-# Shared neutrals
-OUTLINE = (58, 38, 22)
-WHITE = (255, 255, 255)
-
-
-def sc(v):
-    """Scale one scene coordinate up to canvas pixels."""
-    return int(round(v * S))
+# ---- palette ---------------------------------------------------------------
+# Room: walls and boards
+WALL_LIGHT = (252, 238, 208)
+WALL_SHADE = (238, 210, 164)
+WOOD_MID = (176, 124, 70)
+WOOD_DEEP = (138, 94, 48)
+WOOD_GRAIN = (116, 76, 38)
+CREAM_TONE = (250, 238, 210)
+# The dog: coat tones running from dark shade to pale muzzle
+FUR_MAIN = (216, 158, 74)
+FUR_SHADOW = (178, 120, 44)
+FUR_SOFT = (245, 214, 160)
+FUR_CREAM = (252, 236, 200)
+EAR_TONE = (190, 130, 52)
+NOSE_TONE = (92, 58, 36)
+EYE_TONE = (110, 72, 32)
+PINK_TONE = (232, 164, 150)
+# Cranberry sauce, the damning evidence
+SAUCE_MAIN = (178, 32, 44)
+SAUCE_DEEP = (138, 20, 34)
+SAUCE_BRIGHT = (214, 62, 70)
+# The ruined dinner
+GRAVY_TONE = (146, 96, 44)
+TURKEY_MAIN = (166, 104, 52)
+TURKEY_DEEP = (128, 74, 34)
+TURKEY_SOFT = (202, 140, 84)
+# Tree, holly and baubles
+TREE_MAIN = (46, 110, 62)
+TREE_DEEP = (30, 84, 46)
+TREE_SOFT = (72, 142, 84)
+HOLLY_TONE = (52, 122, 58)
+BERRY_TONE = (198, 40, 48)
+GOLD_TONE = (228, 178, 72)
+WINE_TONE = (128, 24, 48)
+# Neutrals shared by the whole picture
+OUTLINE_TONE = (58, 38, 22)
+WHITE_TONE = (255, 255, 255)
 
 
-def lerp(a, b, t):
-    """Blend colour `a` into colour `b`; `t` runs from 0 to 1."""
+def scale_xy(v):
+    """Convert one scene coordinate into canvas pixels."""
+    return int(round(v * SCALE))
+
+
+def blend_color(a, b, t):
+    """Mix colour `a` toward colour `b`; `t` goes from 0 to 1."""
     return tuple(int(round(a[i] + (b[i] - a[i]) * t)) for i in range(3))
 
 
-def rrect(d, box, radius, **kw):
-    """Draw a rounded rectangle, given in scene coordinates."""
-    d.rounded_rectangle([sc(box[0]), sc(box[1]), sc(box[2]), sc(box[3])],
-                        radius=sc(radius), **kw)
+def oval(d, box, **kw):
+    """Paint an ellipse filling `box`, in scene coordinates."""
+    d.ellipse([scale_xy(box[0]), scale_xy(box[1]), scale_xy(box[2]),
+               scale_xy(box[3])], **kw)
 
 
-def ell(d, box, **kw):
-    """Draw an ellipse inside `box`, given in scene coordinates."""
-    d.ellipse([sc(box[0]), sc(box[1]), sc(box[2]), sc(box[3])], **kw)
+def round_box(d, box, radius, **kw):
+    """Paint a rectangle with rounded corners, in scene coordinates."""
+    d.rounded_rectangle([scale_xy(box[0]), scale_xy(box[1]),
+                         scale_xy(box[2]), scale_xy(box[3])],
+                        radius=scale_xy(radius), **kw)
 
 
-def poly(d, pts, **kw):
-    """Draw a polygon through `pts`, given in scene coordinates."""
-    d.polygon([(sc(x), sc(y)) for x, y in pts], **kw)
+def polygon_shape(d, pts, **kw):
+    """Paint a polygon through `pts`, in scene coordinates."""
+    d.polygon([(scale_xy(x), scale_xy(y)) for x, y in pts], **kw)
 
 
-def line(d, pts, width, **kw):
-    """Draw a polyline through `pts` with the given scene width."""
-    d.line([(sc(x), sc(y)) for x, y in pts], width=sc(width), **kw)
+def stroke(d, pts, width, **kw):
+    """Paint a polyline through `pts`, `width` in scene units."""
+    d.line([(scale_xy(x), scale_xy(y)) for x, y in pts],
+           width=scale_xy(width), **kw)
 
 
-def arc(d, box, start, end, width, **kw):
-    """Draw an arc inside `box`, angles in degrees, scene width."""
-    d.arc([sc(box[0]), sc(box[1]), sc(box[2]), sc(box[3])],
-          start, end, width=sc(width), **kw)
+def curve(d, box, start, end, width, **kw):
+    """Paint an arc inside `box`; angles in degrees, scene width."""
+    d.arc([scale_xy(box[0]), scale_xy(box[1]), scale_xy(box[2]),
+           scale_xy(box[3])], start, end, width=scale_xy(width), **kw)
 
 
-def rot_ellipse_pts(cx, cy, rx, ry, angle_deg, n=48):
-    """Sample points around a rotated ellipse, centred at (`cx`, `cy`).
+def rotated_oval_points(cx, cy, rx, ry, angle_deg, n=48):
+    """Return points tracing a tilted ellipse around (`cx`, `cy`).
 
-    `rx`/`ry` are the two radii before rotation, `angle_deg` turns the
-    whole ellipse clockwise in scene space, and `n` is how many points
-    make up the outline. The result is a list of scene coordinates ready
-    for poly(); it is how plates, platters and bowls get their tilted
-    elliptical rims.
+    `rx` and `ry` are the radii before tilting, `angle_deg` rotates the
+    whole shape clockwise in scene space, and `n` sets how many points
+    trace the rim. The points come back as scene coordinates, ready to
+    hand to polygon_shape(); plates, platters and bowls get their
+    slanted rims this way.
     """
     a = math.radians(angle_deg)
     pts = []
@@ -117,12 +122,12 @@ def rot_ellipse_pts(cx, cy, rx, ry, angle_deg, n=48):
     return pts
 
 
-def blob(d, cx, cy, rx, ry, fill, outline=None, w=3):
-    """Stamp a lumpy organic blob — an ellipse with a wavy edge.
+def splat(d, cx, cy, rx, ry, fill, outline=None, w=3):
+    """Stamp a lumpy organic splat — an ellipse with a rippled rim.
 
-    The wobble comes from two sine ripples layered onto the radius, so
-    each blob looks hand-splashed rather than geometrically perfect.
-    Used for gravy puddles, sauce splats and wine spills.
+    Two sine ripples ride on the radius, so every splat looks
+    hand-splashed instead of geometrically neat. Puddles of gravy,
+    smears of sauce and spilled wine all come from this one helper.
     """
     pts = []
     n = 36
@@ -132,29 +137,30 @@ def blob(d, cx, cy, rx, ry, fill, outline=None, w=3):
         pts.append((cx + rx * bump * math.cos(t),
                     cy + ry * bump * math.sin(t)))
     if outline:
-        poly(d, pts, fill=fill, outline=outline)
+        polygon_shape(d, pts, fill=fill, outline=outline)
     else:
-        poly(d, pts, fill=fill)
+        polygon_shape(d, pts, fill=fill)
 
 
-def sauce_blob(d, cx, cy, rx, ry, color, alpha=235):
-    """Stamp a cranberry-sauce smear: a bumpy blob in `color` at `alpha`.
+def sauce_splat(d, cx, cy, rx, ry, color, alpha=235):
+    """Stamp a cranberry-sauce smear: a bumpy splat in `color` at `alpha`.
 
-    This is exactly the same call as blob(d, cx, cy, rx, ry,
+    This is exactly the same call as splat(d, cx, cy, rx, ry,
     color + (alpha,)); the wrapper only spells out the translucency at
     each call site, so the muzzle, cheek and paw smears in the scene read
     as sauce instead of as raw RGBA tuples.
     """
-    blob(d, cx, cy, rx, ry, color + (alpha,))
+    splat(d, cx, cy, rx, ry, color + (alpha,))
 
 
-def leaf(d, cx, cy, length, width, angle_deg, fill, outline=OUTLINE):
-    """Draw one pointed leaf centred at (`cx`, `cy`).
+def leaf_shape(d, cx, cy, length, width, angle_deg, fill,
+               outline=OUTLINE_TONE):
+    """Paint a single pointed leaf centred on (`cx`, `cy`).
 
-    The leaf points along `angle_deg`, is `length` long tip-to-base and
-    `width` wide at its fattest point. Its edge is traced with a sine
-    curve on each side, meeting at a sharp tip and a narrow base, so it
-    reads as a holly leaf rather than a plain oval.
+    The leaf runs along `angle_deg`, stretches `length` from tip to
+    base, and swells to `width` at its widest point. A sine curve
+    traces each flank, joining at a sharp tip and a narrow base, which
+    is what makes it read as holly rather than a plain oval.
     """
     a = math.radians(angle_deg)
     dx, dy = math.cos(a), math.sin(a)
@@ -173,4 +179,4 @@ def leaf(d, cx, cy, length, width, angle_deg, fill, outline=OUTLINE):
         w = width * math.sin(math.pi * t) * 0.5
         pts.append((base[0] + dx * length * t - px * w,
                     base[1] + dy * length * t - py * w))
-    poly(d, pts, fill=fill, outline=outline)
+    polygon_shape(d, pts, fill=fill, outline=outline)

@@ -21,7 +21,10 @@ What lives here:
 
 from PIL import Image, ImageDraw, ImageFilter
 
-from drawkit import H, OUTLINE, SAUCE, SAUCE_DARK, W, ell, line, sc
+from drawkit import (
+    HEIGHT, OUTLINE_TONE, SAUCE_DEEP, SAUCE_MAIN, WIDTH, oval, scale_xy,
+    stroke,
+)
 
 
 def paint_fairy_lights(img):
@@ -35,14 +38,14 @@ def paint_fairy_lights(img):
             x = left + (right - left) * t
             y = 26 + sag * 4 * t * (1 - t)
             swag.append((x, y))
-        line(pen, swag, 3, fill=(90, 60, 30))
+        stroke(pen, swag, 3, fill=(90, 60, 30))
         palette = [(255, 90, 90), (255, 200, 80), (120, 220, 120),
                    (120, 180, 255), (255, 150, 220)]
         for i, (x, y) in enumerate(swag):
             if i % 3 == 0:
                 bulb = palette[(i // 3) % len(palette)]
-                ell(pen, (x - 8, y + 2, x + 8, y + 18), fill=bulb,
-                    outline=OUTLINE)
+                oval(pen, (x - 8, y + 2, x + 8, y + 18), fill=bulb,
+                    outline=OUTLINE_TONE)
     # a faint warm halo around every bulb, blurred so it melts into the wall
     halo = Image.new("RGBA", img.size, (0, 0, 0, 0))
     halo_pen = ImageDraw.Draw(halo)
@@ -52,9 +55,9 @@ def paint_fairy_lights(img):
             x = left + (right - left) * t
             y = 26 + sag * 4 * t * (1 - t)
             if i % 3 == 0:
-                halo_pen.ellipse([sc(x - 16), sc(y - 4), sc(x + 16), sc(y + 24)],
+                halo_pen.ellipse([scale_xy(x - 16), scale_xy(y - 4), scale_xy(x + 16), scale_xy(y + 24)],
                                  fill=(255, 220, 130, 60))
-    img.alpha_composite(halo.filter(ImageFilter.GaussianBlur(sc(8))))
+    img.alpha_composite(halo.filter(ImageFilter.GaussianBlur(scale_xy(8))))
 
 
 def paint_paw_trail(img):
@@ -63,22 +66,22 @@ def paint_paw_trail(img):
     # three prints, shrinking as they walk away from the mess
     for (x, y, s) in [(560, 900, 1.0), (610, 876, 0.9), (656, 852, 0.8)]:
         r = 10 * s
-        ell(pen, (x - r, y - r * 0.8, x + r, y + r * 0.8), fill=SAUCE,
-            outline=SAUCE_DARK)
+        oval(pen, (x - r, y - r * 0.8, x + r, y + r * 0.8), fill=SAUCE_MAIN,
+            outline=SAUCE_DEEP)
         for (dx, dy) in [(-9, -11), (0, -14), (9, -11)]:
             tr = 3.6 * s
-            ell(pen, (x + dx * s - tr, y + dy * s - tr,
-                      x + dx * s + tr, y + dy * s + tr), fill=SAUCE,
-                outline=SAUCE_DARK)
+            oval(pen, (x + dx * s - tr, y + dy * s - tr,
+                      x + dx * s + tr, y + dy * s + tr), fill=SAUCE_MAIN,
+                outline=SAUCE_DEEP)
 
 
 def paint_vignette(img):
     """Darken the corners a little so the middle of the scene pops."""
     shade = Image.new("L", img.size, 0)
     shade_pen = ImageDraw.Draw(shade)
-    shade_pen.ellipse([sc(-140), sc(-140), sc(W + 140), sc(H + 140)],
+    shade_pen.ellipse([scale_xy(-140), scale_xy(-140), scale_xy(WIDTH + 140), scale_xy(HEIGHT + 140)],
                       fill=255)
-    shade = shade.filter(ImageFilter.GaussianBlur(sc(150)))
+    shade = shade.filter(ImageFilter.GaussianBlur(scale_xy(150)))
     dark = Image.new("RGBA", img.size, (0, 0, 0, 64))
     empty = Image.new("RGBA", img.size, (0, 0, 0, 0))
     img.alpha_composite(Image.composite(empty, dark, shade))
